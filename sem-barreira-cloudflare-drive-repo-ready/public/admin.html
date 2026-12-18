@@ -37,6 +37,19 @@
         </div>
       </div>
 
+      <section id="drive-setup" class="drive-setup" hidden>
+        <div class="drive-setup-head">
+          <strong>Configure o Google Drive uma vez</strong>
+          <p>Cole o Client ID e o Client Secret do OAuth Client ID (tipo Web application) do Google Cloud. Eles ficam guardados só no servidor e não aparecem no site.</p>
+        </div>
+        <form id="drive-setup-form" class="drive-setup-form">
+          <label>Client ID<input name="clientId" required autocomplete="off" spellcheck="false" placeholder="...apps.googleusercontent.com"></label>
+          <label>Client Secret<input name="clientSecret" type="password" required autocomplete="off" spellcheck="false" placeholder="GOCSPX-..."></label>
+          <div class="form-actions"><button class="primary-button" type="submit">Salvar configuração</button></div>
+          <p id="drive-setup-status" class="form-status" role="status"></p>
+        </form>
+      </section>
+
       <nav class="admin-tabs" aria-label="Seções do painel">
         <button class="active" data-tab="acervo">Acervo</button>
         <button data-tab="formulario">Novo livro</button>

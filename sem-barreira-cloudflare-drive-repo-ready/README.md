@@ -5,7 +5,7 @@ Acervo de PDFs em Cloudflare Pages, com arquivos no Google Drive e catálogo em 
 ## Como cadastrar um livro
 
 1. Abra `/admin.html` e entre com a senha administrativa.
-2. Na primeira vez, clique em **Autorizar Google** e aceite a permissão do Drive. Isso é feito uma única vez.
+2. Na primeira vez, se o painel mostrar o card de configuração do Drive, cole o Client ID e o Client Secret do Google Cloud e salve. Depois clique em **Autorizar Google** e aceite a permissão do Drive. Isso é feito uma única vez.
 3. Abra **Novo livro**, preencha título, autores e ano, anexe o PDF (a capa é opcional) e clique em **Salvar livro**.
 4. O livro aparece no site em instantes, sem deploy e sem GitHub.
 
@@ -15,6 +15,7 @@ O título é sugerido a partir do nome do arquivo PDF. Sem capa, o site exibe um
 
 - **Arquivos:** enviados direto do navegador para as pastas do Google Drive usando um token de acesso de curta duração emitido pelo servidor.
 - **Catálogo:** guardado no Cloudflare KV (binding `STATS`, chave `catalog:v2`). O site público lê `/api/catalog`; se a API falhar, usa `/data/catalogo.json` como reserva.
+- **Configuração do Google:** se `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` não estiverem nas variáveis do Cloudflare, o próprio painel mostra um formulário para salvar Client ID e Client Secret no KV (chaves `secret:google-client-id` e `secret:google-client-secret`). Variáveis de ambiente têm prioridade sobre o KV.
 - **Autorização do Google:** o refresh token fica no KV (chave `secret:google-refresh-token`) após o fluxo **Autorizar Google** no painel, ou pode ser fixado na variável `GOOGLE_REFRESH_TOKEN`.
 - **Falhas:** se a gravação do catálogo falhar depois do upload, o painel tenta remover do Drive os arquivos recém-enviados e mostra a mensagem de erro.
 

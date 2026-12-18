@@ -7,7 +7,7 @@ export async function onRequestGet({ request, env }) {
   const { configured, hasClientId, hasClientSecret, clientId } = await driveConfig(env);
   if (!configured) {
     const missing = [!hasClientId && "GOOGLE_CLIENT_ID", !hasClientSecret && "GOOGLE_CLIENT_SECRET"].filter(Boolean).join(" e ");
-    return json({ error: `Google Drive sem configuração: falta ${missing} nas variáveis do Cloudflare (ambiente Production). Depois de salvar, faça um novo deploy.` }, 500);
+    return json({ error: `Google Drive sem configuração: falta ${missing}. Volte ao painel e salve o Client ID e o Client Secret na configuração do Drive.` }, 500);
   }
 
   const origin = new URL(request.url).origin;

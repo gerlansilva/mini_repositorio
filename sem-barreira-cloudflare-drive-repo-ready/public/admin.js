@@ -165,16 +165,20 @@ async function refreshDriveStatus() {
   const text = $("#drive-status-text");
   const auth = $("#drive-auth");
   const migration = $("#migration-drive-status");
+  const setup = $("#drive-setup");
+  const setupForm = $("#drive-setup-form");
   wrap.classList.remove("connected", "error");
   auth.hidden = true;
   try {
     const status = await api("/api/drive/status");
+    if (setup) setup.hidden = Boolean(status.configured);
     if (!status.configured) {
       const missing = [status.hasClientId === false && "GOOGLE_CLIENT_ID", status.hasClientSecret === false && "GOOGLE_CLIENT_SECRET"].filter(Boolean).join(" e ");
       text.textContent = missing ? `Drive: falta ${missing}` : "Drive sem configuração";
       wrap.classList.add("error");
-      wrap.title = `Adicione ${missing || "GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET"} nas variáveis do Cloudflare (Production) e faça um novo deploy.`;
+      wrap.title = `Salve ${missing || "o Client ID e o Client Secret"} na configuração do Drive abaixo.`;
       if (migration) migration.textContent = missing ? `Falta ${missing}` : "Sem configuração";
+      if (setupForm && status.clientId && !setupForm.elements.clientId.value) setupForm.elements.clientId.value = status.clientId;
       return;
     }
     if (status.authorized) {
@@ -196,6 +200,30 @@ async function refreshDriveStatus() {
     if (migration) migration.textContent = "Indisponível";
   }
 }
+
+$("#drive-setup-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const status = $("#drive-setup-status");
+  const button = form.querySelector("button[type=submit]");
+  button.disabled = true;
+  status.textContent = "Salvando configuração…";
+  try {
+    await api("/api/drive/credentials", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ clientId: form.elements.clientId.value, clientSecret: form.elements.clientSecret.value }),
+    });
+    form.elements.clientSecret.value = "";
+    status.textContent = "";
+    await refreshDriveStatus();
+    showToast("Configuração salva. Clique em “Autorizar Google” para liberar o Drive.");
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 async function ensureDriveToken(force = false) {
   if (!force && driveToken && Date.now() < driveTokenExpiresAt - 60_000) return driveToken;
