@@ -7,7 +7,6 @@
   <title>Painel — Quero um PDF</title>
   <link rel="icon" href="/quero-um-pdf-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="/admin.js" defer></script>
 </head>
 <body class="admin-body">
@@ -32,7 +31,8 @@
       <div class="admin-heading">
         <div><h1>Painel do acervo</h1><p>Cadastre, edite, migre e faça backup das publicações.</p></div>
         <div class="header-actions">
-          <button id="drive-connect" class="secondary-button" type="button"><span class="status-dot"></span>Conectar Drive</button>
+          <span id="drive-status" class="drive-status" title="Google Drive"><span class="status-dot"></span><span id="drive-status-text">Verificando Drive…</span></span>
+          <a id="drive-auth" class="secondary-button auth-link" href="/api/drive/oauth/start" hidden>Autorizar Google</a>
           <button id="logout" class="ghost-button" type="button">Sair</button>
         </div>
       </div>
@@ -55,17 +55,17 @@
       </section>
 
       <section class="tab-panel" data-panel="formulario">
-        <div class="section-heading"><div><h2 id="form-title">Novo livro</h2><p>Cadastre somente os dados essenciais do livro.</p></div></div>
+        <div class="section-heading"><div><h2 id="form-title">Novo livro</h2><p>Preencha os dados, anexe o PDF e salve. O livro entra no site na hora.</p></div></div>
         <form id="record-form" class="record-form">
           <input type="hidden" name="id">
-          <label>Título<input name="titulo" required></label>
+          <label>Título<input name="titulo" required placeholder="Preenchido pelo nome do PDF; você pode editar"></label>
           <label>Autores<input name="autores" required placeholder="Separe autores por ponto e vírgula"></label>
           <label>Ano<input name="ano" type="number" min="1000" max="2100"></label>
           <div class="file-grid">
-            <label class="file-field"><span>Capa <em>obrigatória para novos livros</em></span><input name="capa" type="file" accept="image/jpeg,image/png,image/webp"></label>
+            <label class="file-field"><span>Capa <em>opcional</em></span><input name="capa" type="file" accept="image/jpeg,image/png,image/webp"></label>
             <label class="file-field"><span>PDF <em>obrigatório para novos livros</em></span><input name="pdf" type="file" accept="application/pdf"></label>
           </div>
-          <p class="form-note">Ao editar um livro, deixe capa ou PDF vazios para manter os arquivos já existentes.</p>
+          <p class="form-note">Sem capa, o site mostra uma capa automática com o título. Ao editar um livro, deixe capa ou PDF vazios para manter os arquivos existentes.</p>
           <div class="form-actions">
             <button id="cancel-edit" class="secondary-button" type="button" hidden>Cancelar edição</button>
             <button class="primary-button" type="submit">Salvar livro</button>
@@ -112,5 +112,6 @@
       </section>
     </section>
   </main>
+  <div id="admin-toast" class="admin-toast" role="status" hidden></div>
 </body>
 </html>

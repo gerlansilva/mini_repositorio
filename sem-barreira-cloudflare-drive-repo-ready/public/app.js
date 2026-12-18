@@ -101,12 +101,19 @@ function renderItems() {
 
 async function loadCatalog() {
   try {
-    const res = await fetch(`/data/catalogo.json?v=${Date.now()}`, { cache: 'no-store' });
+    const res = await fetch(`/api/catalog?v=${Date.now()}`, { cache: 'no-store' });
     if (!res.ok) throw new Error();
     const data = await res.json();
     items = Array.isArray(data) ? data : Array.isArray(data.items) ? data.items : [];
   } catch {
-    items = [];
+    try {
+      const res = await fetch(`/data/catalogo.json?v=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      items = Array.isArray(data) ? data : Array.isArray(data.items) ? data.items : [];
+    } catch {
+      items = [];
+    }
   }
   renderItems();
 }

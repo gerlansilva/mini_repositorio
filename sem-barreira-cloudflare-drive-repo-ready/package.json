@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler pages dev public",
-    "deploy": "wrangler pages deploy public --project-name sem-barreira"
+    "deploy": "wrangler pages deploy public --project-name queroumpdf"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

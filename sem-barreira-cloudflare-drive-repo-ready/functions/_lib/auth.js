@@ -26,29 +26,44 @@ function cookieValue(request, name) {
   return "";
 }
 
-export async function createSession(env, seconds = 8 * 60 * 60) {
+async function createSignedPayload(env, payload, seconds) {
   if (!env.SESSION_SECRET) throw new Error("SESSION_SECRET não configurado.");
-  const payload = JSON.stringify({ exp: Math.floor(Date.now() / 1000) + seconds });
-  const body = toBase64Url(enc.encode(payload));
+  const body = toBase64Url(enc.encode(JSON.stringify({ ...payload, exp: Math.floor(Date.now() / 1000) + seconds })));
   const sig = toBase64Url(await hmac(env.SESSION_SECRET, body));
   return `${body}.${sig}`;
 }
 
-export async function verifySession(request, env) {
-  if (!env.SESSION_SECRET) return false;
-  const token = cookieValue(request, "sb_session");
-  if (!token || !token.includes(".")) return false;
+async function verifySignedPayload(env, token) {
+  if (!env.SESSION_SECRET || !token || !token.includes(".")) return null;
   const [body, sig] = token.split(".");
   try {
     const expected = await hmac(env.SESSION_SECRET, body);
     const received = fromBase64Url(sig);
-    if (received.byteLength !== expected.byteLength) return false;
+    if (received.byteLength !== expected.byteLength) return null;
     let diff = 0;
     for (let i = 0; i < received.byteLength; i++) diff |= received[i] ^ expected[i];
-    if (diff !== 0) return false;
+    if (diff !== 0) return null;
     const payload = JSON.parse(new TextDecoder().decode(fromBase64Url(body)));
-    return Number(payload.exp || 0) > Math.floor(Date.now() / 1000);
-  } catch { return false; }
+    return Number(payload.exp || 0) > Math.floor(Date.now() / 1000) ? payload : null;
+  } catch { return null; }
+}
+
+export async function createSession(env, seconds = 8 * 60 * 60) {
+  return createSignedPayload(env, {}, seconds);
+}
+
+export async function verifySession(request, env) {
+  const token = cookieValue(request, "sb_session");
+  return Boolean(await verifySignedPayload(env, token));
+}
+
+export async function createState(env, seconds = 15 * 60) {
+  return createSignedPayload(env, { nonce: crypto.randomUUID(), kind: "google-oauth" }, seconds);
+}
+
+export async function verifyState(env, token) {
+  const payload = await verifySignedPayload(env, token);
+  return payload?.kind === "google-oauth";
 }
 
 export function sessionCookie(value, maxAge = 8 * 60 * 60) {

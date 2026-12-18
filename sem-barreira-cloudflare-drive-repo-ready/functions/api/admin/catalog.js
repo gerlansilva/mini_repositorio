@@ -1,6 +1,6 @@
 import { verifySession } from "../../_lib/auth.js";
 import { json, readJson } from "../../_lib/http.js";
-import { readCatalog, writeCatalog } from "../../_lib/github.js";
+import { readCatalog, writeCatalog } from "../../_lib/catalog.js";
 
 function cleanList(value, separator = /[;,]/) {
   if (Array.isArray(value)) return value.map(v => String(v).trim()).filter(Boolean);
@@ -39,10 +39,10 @@ function normalizeItem(input, existing = null) {
 export async function onRequestGet({ request, env }) {
   if (!await verifySession(request, env)) return json({ error: "Sessão expirada." }, 401);
   try {
-    const { catalog } = await readCatalog(env);
-    return json(catalog);
+    const { catalog, storage } = await readCatalog(request, env, { seed: true });
+    return json(catalog, 200, { "x-catalog-storage": storage });
   } catch (error) {
-    return json({ error: error.message }, 500);
+    return json({ error: error.message }, error.status || 500);
   }
 }
 
@@ -50,7 +50,7 @@ export async function onRequestPost({ request, env }) {
   if (!await verifySession(request, env)) return json({ error: "Sessão expirada." }, 401);
   try {
     const body = await readJson(request);
-    const { catalog, sha } = await readCatalog(env);
+    const { catalog } = await readCatalog(request, env);
     const items = Array.isArray(catalog.items) ? catalog.items : [];
 
     if (body.action === "delete") {
@@ -71,11 +71,9 @@ export async function onRequestPost({ request, env }) {
       catalog.items = items;
     }
 
-    catalog.version = 2;
-    catalog.updatedAt = new Date().toISOString();
-    await writeCatalog(env, catalog, sha, body.action === "replaceAll" ? "Migra acervo para Google Drive" : "Atualiza catálogo do Quero um PDF");
+    await writeCatalog(env, catalog);
     return json({ ok: true, catalog });
   } catch (error) {
-    return json({ error: error.message }, error.status === 409 ? 409 : 500);
+    return json({ error: error.message }, error.status || 500);
   }
 }

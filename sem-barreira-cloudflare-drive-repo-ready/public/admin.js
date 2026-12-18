@@ -1,7 +1,7 @@
 let config = null;
 let catalog = { version: 2, updatedAt: null, items: [] };
-let googleToken = "";
-let tokenClient = null;
+let driveToken = "";
+let driveTokenExpiresAt = 0;
 let legacyItems = [];
 
 const $ = (selector) => document.querySelector(selector);
@@ -14,7 +14,9 @@ async function api(url, options = {}) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (response.status === 401 && !url.includes("/auth/")) showLogin();
-    throw new Error(data.error || `Erro ${response.status}`);
+    const error = new Error(data.error || `Erro ${response.status}`);
+    error.status = response.status;
+    throw error;
   }
   return data;
 }
@@ -32,11 +34,17 @@ function showPanel() {
 async function bootstrap() {
   config = await api("/api/config").catch(() => ({ drive: {} }));
   const status = await api("/api/auth/status").catch(() => ({ authenticated: false }));
+  const params = new URLSearchParams(location.search);
+  const driveResult = params.get("drive");
+  const driveReason = params.get("reason") || "";
+  if (driveResult) history.replaceState(null, "", location.pathname);
   if (status.authenticated) {
     showPanel();
     await loadCatalog();
-    initGoogle();
+    await refreshDriveStatus();
   } else showLogin();
+  if (driveResult === "authorized") showToast("Google Drive autorizado. Agora é só anexar o PDF e salvar.");
+  else if (driveResult === "error") showToast(`Falha ao autorizar o Google: ${driveReason || "tente novamente."}`, true);
 }
 
 $("#login-form").addEventListener("submit", async (event) => {
@@ -57,7 +65,7 @@ $("#login-form").addEventListener("submit", async (event) => {
     status.textContent = "";
     showPanel();
     await loadCatalog();
-    initGoogle();
+    await refreshDriveStatus();
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -67,7 +75,8 @@ $("#login-form").addEventListener("submit", async (event) => {
 
 $("#logout").addEventListener("click", async () => {
   await api("/api/auth/logout", { method: "POST" }).catch(() => {});
-  googleToken = "";
+  driveToken = "";
+  driveTokenExpiresAt = 0;
   showLogin();
 });
 
@@ -141,50 +150,121 @@ async function deleteItem(id) {
   } catch (error) { alert(error.message); }
 }
 
-function initGoogle() {
-  if (!config?.googleClientId || !window.google?.accounts?.oauth2) return;
-  tokenClient = google.accounts.oauth2.initTokenClient({
-    client_id: config.googleClientId,
-    scope: "https://www.googleapis.com/auth/drive",
-    callback: (response) => {
-      if (response.error) return setDriveStatus(false, response.error);
-      googleToken = response.access_token;
-      setDriveStatus(true);
-    },
+function showToast(message, isError = false) {
+  const toast = $("#admin-toast");
+  if (!toast) return;
+  toast.textContent = message;
+  toast.classList.toggle("error", isError);
+  toast.hidden = false;
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => { toast.hidden = true; }, 5500);
+}
+
+async function refreshDriveStatus() {
+  const wrap = $("#drive-status");
+  const text = $("#drive-status-text");
+  const auth = $("#drive-auth");
+  const migration = $("#migration-drive-status");
+  wrap.classList.remove("connected", "error");
+  auth.hidden = true;
+  try {
+    const status = await api("/api/drive/status");
+    if (!status.configured) {
+      text.textContent = "Drive sem configuração";
+      wrap.classList.add("error");
+      wrap.title = "Defina GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET nas variáveis do Cloudflare.";
+      if (migration) migration.textContent = "Sem configuração";
+      return;
+    }
+    if (status.authorized) {
+      text.textContent = "Drive autorizado";
+      wrap.classList.add("connected");
+      wrap.title = "O Google Drive está autorizado no servidor.";
+      if (migration) migration.textContent = "Autorizado";
+      return;
+    }
+    text.textContent = "Drive não autorizado";
+    wrap.classList.add("error");
+    wrap.title = "Clique em “Autorizar Google” para liberar o envio de arquivos.";
+    auth.hidden = false;
+    if (migration) migration.textContent = "Não autorizado";
+  } catch (error) {
+    text.textContent = "Drive indisponível";
+    wrap.classList.add("error");
+    wrap.title = error.message;
+    if (migration) migration.textContent = "Indisponível";
+  }
+}
+
+async function ensureDriveToken(force = false) {
+  if (!force && driveToken && Date.now() < driveTokenExpiresAt - 60_000) return driveToken;
+  const data = await api("/api/drive/token", { method: "POST" });
+  driveToken = data.accessToken;
+  driveTokenExpiresAt = Date.now() + Number(data.expiresIn || 3000) * 1000;
+  return driveToken;
+}
+
+async function deleteDriveFile(id) {
+  if (!id) return;
+  const token = await ensureDriveToken();
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${token}` },
   });
+  if (!res.ok && res.status !== 404) throw new Error(`Não foi possível remover o arquivo ${id} do Drive (${res.status}).`);
 }
-
-function setDriveStatus(connected, message = "") {
-  $("#drive-connect").classList.toggle("connected", connected);
-  $("#drive-connect").lastChild.textContent = connected ? "Drive conectado" : "Conectar Drive";
-  $("#migration-drive-status").textContent = connected ? "Conectado" : (message || "Desconectado");
-  $("#run-migration").disabled = !(connected && legacyItems.length);
-}
-
-$("#drive-connect").addEventListener("click", () => {
-  if (!config?.googleClientId) return alert("Falta configurar GOOGLE_CLIENT_ID no Cloudflare.");
-  if (!tokenClient) { initGoogle(); if (!tokenClient) return alert("A biblioteca do Google ainda não carregou. Tente novamente em alguns segundos."); }
-  tokenClient.requestAccessToken({ prompt: googleToken ? "" : "consent" });
-});
 
 async function uploadToDrive(file, folderId) {
-  if (!googleToken) throw new Error("Conecte o Google Drive antes de enviar arquivos.");
+  if (!folderId) throw new Error("Pasta do Google Drive não configurada.");
+  const token = await ensureDriveToken();
+  const mime = file.type || (file.name?.toLowerCase().endsWith(".pdf") ? "application/pdf" : "application/octet-stream");
   const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,webViewLink,webContentLink", {
     method: "POST",
-    headers: { authorization: `Bearer ${googleToken}`, "content-type": "application/json; charset=UTF-8", "x-upload-content-type": file.type, "x-upload-content-length": String(file.size) },
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json; charset=UTF-8",
+      "x-upload-content-type": mime,
+      "x-upload-content-length": String(file.size),
+    },
     body: JSON.stringify({ name: file.name, parents: [folderId] }),
   });
-  if (init.status === 401) { googleToken = ""; setDriveStatus(false, "Sessão do Google expirada"); throw new Error("A sessão do Google expirou. Conecte o Drive novamente."); }
-  if (!init.ok) throw new Error(`Não foi possível preparar o envio ao Drive (${init.status}).`);
+  if (init.status === 401) {
+    driveToken = "";
+    driveTokenExpiresAt = 0;
+    throw new Error("O Google recusou a sessão do Drive. Tente salvar novamente.");
+  }
+  if (!init.ok) {
+    const info = await init.json().catch(() => ({}));
+    const message = info.error?.message || `HTTP ${init.status}`;
+    if (/quota/i.test(message)) throw new Error("A conta do Google Drive está sem espaço para novos arquivos.");
+    if (/not.?found/i.test(message)) throw new Error("A pasta de destino não foi encontrada no Google Drive.");
+    throw new Error(`Não foi possível preparar o envio ao Drive: ${message}`);
+  }
   const location = init.headers.get("location");
-  const upload = await fetch(location, { method: "PUT", headers: { authorization: `Bearer ${googleToken}`, "content-type": file.type }, body: file });
-  const data = await upload.json().catch(() => ({}));
-  if (!upload.ok || !data.id) throw new Error(data.error?.message || "Falha no envio ao Drive.");
-  const perm = await fetch(`https://www.googleapis.com/drive/v3/files/${data.id}/permissions?sendNotificationEmail=false`, {
-    method: "POST", headers: { authorization: `Bearer ${googleToken}`, "content-type": "application/json" }, body: JSON.stringify({ role: "reader", type: "anyone" })
+  if (!location) throw new Error("O Google Drive não retornou a URL de envio.");
+  const upload = await fetch(location, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${token}`, "content-type": mime },
+    body: file,
   });
-  if (!perm.ok) throw new Error("O arquivo foi enviado, mas não foi possível torná-lo público para leitura.");
-  return { id: data.id, url: file.type.startsWith("image/") ? `https://drive.google.com/thumbnail?id=${data.id}&sz=w1200` : `https://drive.google.com/file/d/${data.id}/view?usp=sharing` };
+  const data = await upload.json().catch(() => ({}));
+  if (!upload.ok || !data.id) throw new Error(data.error?.message || `Falha no envio ao Drive (${upload.status}).`);
+  const perm = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(data.id)}/permissions?sendNotificationEmail=false`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ role: "reader", type: "anyone" }),
+  });
+  if (!perm.ok) {
+    const info = await perm.json().catch(() => ({}));
+    try { await deleteDriveFile(data.id); } catch {}
+    throw new Error(`O arquivo chegou ao Drive, mas não pôde ser tornado público: ${info.error?.message || `HTTP ${perm.status}`}`);
+  }
+  return {
+    id: data.id,
+    url: mime.startsWith("image/")
+      ? `https://drive.google.com/thumbnail?id=${data.id}&sz=w1200`
+      : `https://drive.google.com/file/d/${data.id}/view?usp=sharing`,
+  };
 }
 
 $("#record-form").addEventListener("submit", async (event) => {
@@ -193,6 +273,9 @@ $("#record-form").addEventListener("submit", async (event) => {
   const button = form.querySelector("button[type=submit]");
   const status = $("#record-status");
   button.disabled = true;
+  let uploadedIds = [];
+  let catalogAttempted = false;
+  let saved = false;
   try {
     const id = form.elements.id.value;
     const existing = catalog.items.find(row => row.id === id);
@@ -201,13 +284,24 @@ $("#record-form").addEventListener("submit", async (event) => {
     const capaFile = form.elements.capa.files[0];
     const pdfFile = form.elements.pdf.files[0];
 
-    if ((capaFile || pdfFile) && !googleToken) throw new Error("Conecte o Google Drive para enviar novos arquivos.");
-    if (capaFile) { status.textContent = "Enviando capa ao Drive…"; const up = await uploadToDrive(capaFile, config.drive.coversFolderId); capa = up.url; capaFileId = up.id; }
-    if (pdfFile) { status.textContent = "Enviando PDF ao Drive…"; const up = await uploadToDrive(pdfFile, config.drive.pdfsFolderId); pdf = up.url; pdfFileId = up.id; }
+    if (!existing && !pdfFile) throw new Error("Para um novo livro, selecione o PDF.");
 
-    status.textContent = "Salvando metadados…";
-    if (!existing && (!capaFile || !pdfFile)) throw new Error("Para um novo livro, selecione a capa e o PDF.");
+    if (capaFile) {
+      status.textContent = "Enviando capa ao Google Drive…";
+      const up = await uploadToDrive(capaFile, config.drive.coversFolderId);
+      uploadedIds.push(up.id);
+      capa = up.url;
+      capaFileId = up.id;
+    }
+    if (pdfFile) {
+      status.textContent = "Enviando PDF ao Google Drive…";
+      const up = await uploadToDrive(pdfFile, config.drive.pdfsFolderId);
+      uploadedIds.push(up.id);
+      pdf = up.url;
+      pdfFileId = up.id;
+    }
 
+    status.textContent = "Salvando no catálogo…";
     const item = {
       id: id || undefined,
       tipo: "livro",
@@ -216,14 +310,34 @@ $("#record-form").addEventListener("submit", async (event) => {
       ano: form.elements.ano.value || null,
       capa, pdf, capaFileId, pdfFileId,
     };
+    catalogAttempted = true;
     const data = await api("/api/admin/catalog", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ item }) });
+    saved = true;
     catalog = data.catalog;
-    status.textContent = "Livro salvo. A Cloudflare atualizará o site após o novo deploy do GitHub.";
     resetRecordForm();
     renderAdminList();
     openTab("acervo");
-  } catch (error) { status.textContent = error.message; }
-  finally { button.disabled = false; }
+    showToast(existing ? "Livro atualizado e publicado no site." : "Livro salvo e publicado no site.");
+  } catch (error) {
+    status.textContent = error.message;
+    const canCleanup = !saved && uploadedIds.length > 0 && (!catalogAttempted || Boolean(error.status));
+    if (canCleanup) {
+      for (const fileId of [...uploadedIds].reverse()) {
+        try { await deleteDriveFile(fileId); } catch {}
+      }
+      status.textContent = `${error.message} Os arquivos enviados foram removidos do Drive para não deixar duplicados.`;
+    }
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#record-form").elements.pdf.addEventListener("change", (event) => {
+  const form = event.currentTarget.form;
+  if (!form || form.elements.titulo.value.trim()) return;
+  const name = event.currentTarget.files?.[0]?.name || "";
+  if (!name) return;
+  form.elements.titulo.value = name.replace(/\.pdf$/i, "").replace(/_+/g, " ").replace(/\s+/g, " ").trim();
 });
 
 $("#scan-legacy").addEventListener("click", async () => {
@@ -234,7 +348,7 @@ $("#scan-legacy").addEventListener("click", async () => {
     legacyItems = (catalog.items || []).filter(item => String(item.pdf || "").includes("supabase.co") || String(item.capa || "").includes("supabase.co"));
     $("#legacy-status").textContent = `${legacyItems.length} registros encontrados`;
     report.innerHTML = legacyItems.length ? `<strong>${legacyItems.length}</strong> registros ainda apontam para o Supabase.` : `<strong>Migração concluída.</strong> O catálogo atual já aponta para o Google Drive.`;
-    $("#run-migration").disabled = !(googleToken && legacyItems.length);
+    $("#run-migration").disabled = !legacyItems.length;
   } catch (error) {
     legacyItems = [];
     $("#legacy-status").textContent = "Falha na leitura";
@@ -242,18 +356,18 @@ $("#scan-legacy").addEventListener("click", async () => {
   }
 });
 
-async function migrateRemoteFile(url, folderId, name) {
+async function migrateRemoteFile(url, folderId, name, token) {
   if (!url) return null;
   const data = await api("/api/migration/file", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-google-access-token": googleToken },
+    headers: { "content-type": "application/json", "x-google-access-token": token },
     body: JSON.stringify({ url, folderId, name }),
   });
   return data;
 }
 
 $("#run-migration").addEventListener("click", async () => {
-  if (!legacyItems.length || !googleToken) return;
+  if (!legacyItems.length) return;
   if (!confirm(`Migrar ${legacyItems.length} registros para o Google Drive?\n\nO catálogo antigo não será apagado.`)) return;
   const button = $("#run-migration");
   const report = $("#migration-report");
@@ -261,6 +375,8 @@ $("#run-migration").addEventListener("click", async () => {
   button.disabled = true;
   const migrated = [];
   const errors = [];
+  try { await ensureDriveToken(); }
+  catch (error) { report.textContent = error.message; button.disabled = false; return; }
 
   for (let i = 0; i < legacyItems.length; i++) {
     const old = legacyItems[i];
@@ -268,10 +384,11 @@ $("#run-migration").addEventListener("click", async () => {
     bar.style.width = `${pct}%`;
     report.innerHTML = `Migrando <strong>${i + 1}/${legacyItems.length}</strong>: ${escapeHtml(old.titulo || "Sem título")}`;
     try {
+      const token = await ensureDriveToken();
       const base = `${String(i + 1).padStart(3,"0")}-${slug(old.titulo)}`;
       const coverExt = String(old.capa || "").match(/\.(png|jpe?g|webp)(?:\?|$)/i)?.[1] || "jpg";
-      const cover = old.capa ? await migrateRemoteFile(old.capa, config.drive.coversFolderId, `${base}-capa.${coverExt}`) : null;
-      const pdf = old.pdf ? await migrateRemoteFile(old.pdf, config.drive.pdfsFolderId, `${base}.pdf`) : null;
+      const cover = old.capa ? await migrateRemoteFile(old.capa, config.drive.coversFolderId, `${base}-capa.${coverExt}`, token) : null;
+      const pdf = old.pdf ? await migrateRemoteFile(old.pdf, config.drive.pdfsFolderId, `${base}.pdf`, token) : null;
       migrated.push({
         id: old.id || crypto.randomUUID(),
         tipo: old.tipo || "publicacao",
@@ -302,7 +419,7 @@ $("#run-migration").addEventListener("click", async () => {
   }
 
   try {
-    report.innerHTML = "Gravando o novo catálogo no GitHub…";
+    report.innerHTML = "Gravando o novo catálogo…";
     const data = await api("/api/admin/catalog", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "replaceAll", items: migrated }) });
     catalog = data.catalog;
     bar.style.width = "100%";
@@ -331,7 +448,6 @@ $("#download-csv").addEventListener("click", () => {
 $("#drive-backup").addEventListener("click", async () => {
   const status = $("#backup-status");
   try {
-    if (!googleToken) throw new Error("Conecte o Google Drive antes de salvar o backup.");
     const content = JSON.stringify(catalog, null, 2);
     const file = new File([content], `catalogo-${new Date().toISOString().replace(/[:.]/g,"-")}.json`, { type: "application/json" });
     await uploadToDrive(file, config.drive.backupCatalogFolderId);
