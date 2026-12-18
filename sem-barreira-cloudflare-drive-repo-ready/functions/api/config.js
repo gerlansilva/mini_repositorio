@@ -1,6 +1,8 @@
 import { json } from "../_lib/http.js";
+import { driveConfig } from "../_lib/google.js";
 
 export async function onRequestGet({ env }) {
+  const drive = await driveConfig(env).catch(() => ({ hasClientId: false, hasClientSecret: false, clientId: "" }));
   return json({
     drive: {
       pdfsFolderId: env.DRIVE_PDFS_FOLDER_ID || "1crGud0x3BzBdfjQmuLzoZCpWQLNKdvRH",
@@ -9,8 +11,9 @@ export async function onRequestGet({ env }) {
       backupSheetsFolderId: env.DRIVE_BACKUP_PLANILHAS_FOLDER_ID || "1gaVbnfzzWOmdFPRmUE6UvBkHkJNg0fcA"
     },
     driveEnv: {
-      hasClientId: Boolean(env.GOOGLE_CLIENT_ID),
-      hasClientSecret: Boolean(env.GOOGLE_CLIENT_SECRET)
+      hasClientId: drive.hasClientId,
+      hasClientSecret: drive.hasClientSecret,
+      clientId: drive.clientId || ""
     },
     legacyCatalogUrl: env.LEGACY_CATALOG_URL || "https://sembarreira.netlify.app/api/livros"
   });

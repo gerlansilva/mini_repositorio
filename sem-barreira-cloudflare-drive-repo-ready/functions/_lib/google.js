@@ -18,20 +18,20 @@ export async function saveRefreshToken(env, token) {
 }
 
 export async function driveConfig(env) {
-  const envClientId = env.GOOGLE_CLIENT_ID || "";
-  const envClientSecret = env.GOOGLE_CLIENT_SECRET || "";
-  let storedClientId = envClientId;
-  let storedClientSecret = envClientSecret;
-  if (env.STATS && (!envClientId || !envClientSecret)) {
+  const envClientId = String(env.GOOGLE_CLIENT_ID || "").trim();
+  const envClientSecret = String(env.GOOGLE_CLIENT_SECRET || "").trim();
+  let storedClientId = "";
+  let storedClientSecret = "";
+  if (env.STATS) {
     const [storedId, storedSecret] = await Promise.all([
-      envClientId ? envClientId : env.STATS.get(CLIENT_ID_KEY),
-      envClientSecret ? envClientSecret : env.STATS.get(CLIENT_SECRET_KEY),
+      env.STATS.get(CLIENT_ID_KEY),
+      env.STATS.get(CLIENT_SECRET_KEY),
     ]);
-    storedClientId = envClientId || String(storedId || "");
-    storedClientSecret = envClientSecret || String(storedSecret || "");
+    storedClientId = String(storedId || "").trim();
+    storedClientSecret = String(storedSecret || "").trim();
   }
-  const clientId = envClientId || storedClientId;
-  const clientSecret = envClientSecret || storedClientSecret;
+  const clientId = storedClientId || envClientId;
+  const clientSecret = storedClientSecret || envClientSecret;
   const refreshToken = await getRefreshToken(env);
   return {
     configured: Boolean(clientId && clientSecret),
@@ -46,7 +46,7 @@ export async function driveConfig(env) {
 }
 
 export async function saveDriveCredentials(env, { clientId = "", clientSecret = "" } = {}) {
-  const id = String(clientId || "").trim();
+  const id = String(clientId || "").trim().replace(/\.apps\.googleusercontent\.com.*$/i, ".apps.googleusercontent.com");
   const secret = String(clientSecret || "").trim();
   if (!id || !secret) {
     const error = new Error("Informe o Client ID e o Client Secret.");

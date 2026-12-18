@@ -15,7 +15,7 @@ O título é sugerido a partir do nome do arquivo PDF. Sem capa, o site exibe um
 
 - **Arquivos:** enviados direto do navegador para as pastas do Google Drive usando um token de acesso de curta duração emitido pelo servidor.
 - **Catálogo:** guardado no Cloudflare KV (binding `STATS`, chave `catalog:v2`). O site público lê `/api/catalog`; se a API falhar, usa `/data/catalogo.json` como reserva.
-- **Configuração do Google:** se `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` não estiverem nas variáveis do Cloudflare, o próprio painel mostra um formulário para salvar Client ID e Client Secret no KV (chaves `secret:google-client-id` e `secret:google-client-secret`). Variáveis de ambiente têm prioridade sobre o KV.
+- **Configuração do Google:** o próprio painel mostra um formulário para salvar Client ID e Client Secret no KV (chaves `secret:google-client-id` e `secret:google-client-secret`). O que foi salvo pelo painel tem prioridade sobre as variáveis de ambiente `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`.
 - **Autorização do Google:** o refresh token fica no KV (chave `secret:google-refresh-token`) após o fluxo **Autorizar Google** no painel, ou pode ser fixado na variável `GOOGLE_REFRESH_TOKEN`.
 - **Falhas:** se a gravação do catálogo falhar depois do upload, o painel tenta remover do Drive os arquivos recém-enviados e mostra a mensagem de erro.
 
