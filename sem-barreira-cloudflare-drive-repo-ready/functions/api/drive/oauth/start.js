@@ -4,9 +4,10 @@ import { driveConfig } from "../../../_lib/google.js";
 
 export async function onRequestGet({ request, env }) {
   if (!await verifySession(request, env)) return json({ error: "Sessão expirada." }, 401);
-  const { configured, clientId } = await driveConfig(env);
+  const { configured, hasClientId, hasClientSecret, clientId } = await driveConfig(env);
   if (!configured) {
-    return json({ error: "Configure GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET nas variáveis do Cloudflare antes de autorizar." }, 500);
+    const missing = [!hasClientId && "GOOGLE_CLIENT_ID", !hasClientSecret && "GOOGLE_CLIENT_SECRET"].filter(Boolean).join(" e ");
+    return json({ error: `Google Drive sem configuração: falta ${missing} nas variáveis do Cloudflare (ambiente Production). Depois de salvar, faça um novo deploy.` }, 500);
   }
 
   const origin = new URL(request.url).origin;

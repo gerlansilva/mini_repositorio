@@ -22,6 +22,9 @@ export async function driveConfig(env) {
   return {
     configured: Boolean(clientId && clientSecret),
     authorized: Boolean(clientId && clientSecret && refreshToken),
+    hasClientId: Boolean(clientId),
+    hasClientSecret: Boolean(clientSecret),
+    hasRefreshToken: Boolean(refreshToken),
     clientId,
     clientSecret,
     refreshToken,
@@ -29,9 +32,10 @@ export async function driveConfig(env) {
 }
 
 export async function getAccessTokenInfo(env) {
-  const { configured, authorized, clientId, clientSecret, refreshToken } = await driveConfig(env);
+  const { configured, authorized, hasClientId, hasClientSecret, clientId, clientSecret, refreshToken } = await driveConfig(env);
   if (!configured) {
-    throw new Error("Google Drive não configurado no servidor: defina GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET nas variáveis do Cloudflare.");
+    const missing = [!hasClientId && "GOOGLE_CLIENT_ID", !hasClientSecret && "GOOGLE_CLIENT_SECRET"].filter(Boolean).join(" e ");
+    throw new Error(`Google Drive não configurado no servidor: falta ${missing} nas variáveis do Cloudflare (ambiente Production). Depois de salvar, faça um novo deploy.`);
   }
   if (!authorized) {
     throw new Error("Google Drive ainda não autorizado: entre no painel e clique em “Autorizar Google” uma vez.");

@@ -170,10 +170,11 @@ async function refreshDriveStatus() {
   try {
     const status = await api("/api/drive/status");
     if (!status.configured) {
-      text.textContent = "Drive sem configuração";
+      const missing = [status.hasClientId === false && "GOOGLE_CLIENT_ID", status.hasClientSecret === false && "GOOGLE_CLIENT_SECRET"].filter(Boolean).join(" e ");
+      text.textContent = missing ? `Drive: falta ${missing}` : "Drive sem configuração";
       wrap.classList.add("error");
-      wrap.title = "Defina GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET nas variáveis do Cloudflare.";
-      if (migration) migration.textContent = "Sem configuração";
+      wrap.title = `Adicione ${missing || "GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET"} nas variáveis do Cloudflare (Production) e faça um novo deploy.`;
+      if (migration) migration.textContent = missing ? `Falta ${missing}` : "Sem configuração";
       return;
     }
     if (status.authorized) {

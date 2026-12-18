@@ -5,8 +5,8 @@ import { driveConfig } from "../../_lib/google.js";
 export async function onRequestGet({ request, env }) {
   if (!await verifySession(request, env)) return json({ error: "Sessão expirada." }, 401);
   try {
-    const { configured, authorized } = await driveConfig(env);
-    return json({ configured, authorized });
+    const { configured, authorized, hasClientId, hasClientSecret, hasRefreshToken } = await driveConfig(env);
+    return json({ configured, authorized, hasClientId, hasClientSecret, hasRefreshToken });
   } catch (error) {
     return json({ error: error.message }, 500);
   }
